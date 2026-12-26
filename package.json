@@ -1,0 +1,12 @@
+{
+  "name": "opencode-polystrata-efforts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./index.js" },
+  "scripts": {
+    "test": "node --test",
+    "lint": "deno lint",
+    "build": "bun build ./index.js --target=bun --format=esm > /dev/null"
+  }
+}
