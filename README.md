@@ -1,42 +1,112 @@
-# PolyStrata effort discovery
+# PolyStrata Efforts
 
-This local OpenCode V2 server plugin supplies variants to OpenChamber for the
-`polystrata` provider. The global plugin list loads `./local/polystrata-efforts`
-after `opencode-models-discovery`. Keep the folder in place. There are no model
-IDs to maintain and no separate service to run.
+An OpenCode V2 server plugin that puts each PolyStrata model's reasoning
+options in OpenChamber's **Thinking** menu. New models and changes to their
+levels appear automatically. There are no per-model entries to maintain.
 
-The plugin reads the configured provider's public model list when the catalog
-opens and every 30 seconds while the location is active. It uses metadata GETs
-only, without sending chat credentials or following redirects. If the provider
-requires authentication for metadata in the future, this reader will need to be
-updated. It never requests a model switch.
+The plugin runs inside OpenCode with no external runtime dependencies.
+`opencode-models-discovery` is optional. If installed, it can supply readable
+model names and additional metadata.
 
-OpenCode builds the provider inventory before applying model transforms. This
-plugin keeps the discovery plugin's display names and applies the gateway's
-limits, modalities and effort choices at the model stage. It uses, in order:
+## Install
 
-1. The model's advertised efforts. A loaded model can supply additional
-   information through `/props` when the list omits its levels. Named efforts
-   map to `settings.reasoningEffort`, including `none`.
-2. For an unloaded preset, its last advertised list in OpenCode's plugin
-   storage, keyed by gateway URL and model ID. Explicit empty lists clear the
-   choices. A successful inventory that drops an ID removes its stored levels.
-3. For a model with no declared levels, a matching OpenCode source model with
-   a confirmed `none`/`thinking` toggle. Known packaging suffixes are stripped
-   for this lookup only. The two choices set `chat_template_kwargs.enable_thinking`.
-   Matching another provider never copies its request settings or headers.
+Install on the machine running the OpenCode server. The provider ID must be
+`polystrata`, and the server must be able to read its model list without
+authentication. Keep native OpenAI discovery enabled. If the provider already
+exists, keep its existing settings. A minimal example for a new installation:
 
-A completely unknown model may need to be loaded once before it reports its
-controls. Failed requests retain the previous inventory. The original model
-ID and the provider's default effort stay unchanged.
+```json
+{
+  "providers": {
+    "polystrata": {
+      "name": "PolyStrata",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": { "baseURL": "http://localhost:8696/v1" },
+      "discovery": { "format": "openai" },
+      "models": {}
+    }
+  }
+}
+```
 
-## Verification and removal
+Use your gateway's base URL. Choose **one** of these installation methods:
 
-Run `npm test`, `npm run lint` and `npm run build` here with Node, Deno and Bun
-installed. The tests use fixtures and a loopback HTTP server. The code has no
-external runtime dependencies. Verified with OpenCode 2.6.7 and
-opencode-models-discovery 2.7.0.
+- **Automatic discovery:** Place the plugin directory, including `package.json`,
+  `index.js`, and `catalog.js`, in `~/.config/opencode/plugins/polystrata-efforts/`.
+  OpenCode discovers it there without a `plugins` entry.
+- **Development checkout:** Keep the repository in `~/development/polystrata-efforts`.
+  Link it into the config directory as shown below, then add
+  `"./local/polystrata-efforts"` to the existing `plugins` array in
+  `~/.config/opencode/opencode.json`. If using `opencode-models-discovery`,
+  put this entry after it so the plugin can preserve its display names.
 
-Removing the `./local/polystrata-efforts` entry from the global plugin list
-disables this companion. Provider definitions and the discovery plugin are
-independent of that entry.
+```sh
+mkdir -p ~/.config/opencode/local
+ln -s "$HOME/development/polystrata-efforts" ~/.config/opencode/local/polystrata-efforts
+```
+
+The example uses the default Linux config directory. Adjust it if your server
+uses a different [OpenCode configuration directory](https://opencode.ai/docs/plugins).
+The link points to the working tree, so edits to the checkout affect the installed plugin.
+
+## Verify in OpenChamber
+
+Select a PolyStrata model and open **Thinking** next to its name. For example,
+a gateway advertising `none`, `low`, `medium`, `high`, and `xhigh` will show
+those choices alongside **Default**. Default leaves the effort unspecified.
+Selecting `none` explicitly requests that level.
+
+The first catalog request can return before discovery finishes. If the
+choices are missing immediately after startup, allow one refresh cycle and
+reopen the menu.
+
+## How discovery works
+
+The plugin reads `<baseURL>/models` when a catalog opens and every 30 seconds
+while active. It applies changes after provider discovery, preserves model IDs,
+and updates input types and limits from gateway metadata. Failed refreshes
+keep the last successful inventory in memory.
+
+1. **Advertised levels:** `supported_reasoning_efforts` and equivalent nested
+   fields become OpenCode variants. Each selection maps to `reasoning_effort`
+   in the outgoing request. An explicit empty list clears the choices.
+2. **Loaded model:** If levels are missing, the plugin can query `/props` with
+   `autoload=false`. It checks the returned model identity and caches matching
+   properties for five minutes.
+3. **Unloaded model:** OpenCode plugin storage remembers previously advertised
+   levels by gateway URL and model ID across restarts. Removing a model from
+   a successful inventory clears its saved levels.
+4. **Inferred toggle:** When no levels are available, the plugin looks for a
+   matching base model in OpenCode's catalog after stripping known packaging
+   suffixes. A matching on/off control yields `none` and `thinking`, sent as
+   `chat_template_kwargs.enable_thinking`. This is an inference; the local
+   template may behave differently. Gateway declarations take priority.
+
+An unknown model may need to load once before it reports its controls.
+Discovery never requests a model switch, follows redirects, or forwards chat
+credentials. If choices are missing, check that the provider ID is correct
+and that the OpenCode server can read the public model list.
+
+## Development
+
+`index.js` handles polling, storage, and OpenCode hooks. `catalog.js` parses
+model metadata and applies variants. Tests use fixtures and a loopback server.
+Run these checks from the repository root with recent Node.js, npm, Deno,
+and Bun installed:
+
+```sh
+npm test       # Node.js regression tests
+npm run lint   # Deno lint
+npm run build  # Check that Bun can bundle the plugin
+```
+
+Tested with OpenCode 2.6.7 both standalone and with
+`opencode-models-discovery` 2.7.0. The Thinking menu was verified in
+OpenChamber 2.11.2.
+
+## Uninstall
+
+For automatic discovery, move the plugin folder outside `plugins/`.
+For a development checkout, remove its `plugins` entry and unlink
+`~/.config/opencode/local/polystrata-efforts`. Keep the repository and
+provider configuration if you plan to use them again.
