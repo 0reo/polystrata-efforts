@@ -107,7 +107,7 @@ and Bun installed:
 ```sh
 npm test       # Node.js regression tests
 npm run lint   # Deno lint
-npm run build  # Check that Bun can bundle the plugin
+npm run bundle # Check that Bun can bundle the plugin
 ```
 
 Tested with OpenCode 2.6.7 both standalone and with

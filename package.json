@@ -7,6 +7,6 @@
   "scripts": {
     "test": "node --test",
     "lint": "deno lint",
-    "build": "bun build ./index.js --target=bun --format=esm > /dev/null"
+    "bundle": "bun build ./index.js --target=bun --format=esm > /dev/null"
   }
 }
