@@ -37,7 +37,7 @@ test("starts after discovery, shares one public feed and scopes /props to the cu
   };
   const source = { provider, models: new Map() };
   const editor = {
-    provider: { get: () => source, list: () => [source] },
+    provider: { get: (id) => id === provider.id ? source : undefined, list: () => [source] },
     list: () => [],
     update: (_provider, _id, callback) => callback({ capabilities: {}, limit: {} }),
   };
@@ -104,7 +104,7 @@ test("a failed initial cache reload still discovers new models and retains unloa
   const source = { provider, models: new Map() };
   const applied = new Map();
   const editor = {
-    provider: { get: () => source, list: () => [source] },
+    provider: { get: (id) => id === provider.id ? source : undefined, list: () => [source] },
     list: () => [],
     update: (_provider, id, callback) => {
       const draft = { capabilities: {}, limit: {} };
@@ -140,4 +140,53 @@ test("a failed initial cache reload still discovers new models and retains unloa
   assert.deepEqual(await ready.promise, expected);
   assert.deepEqual([...applied], expected);
   assert.equal(reloads, 2);
+});
+
+test("targets the llama-swap provider id as well", { timeout: 5000 }, async (t) => {
+  const server = createServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({
+      data: [{ id: "served", status: { value: "loaded" }, reasoning: { supported_efforts: ["low"] } }],
+    }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const provider = {
+    id: "llama-swap",
+    activation: "enabled",
+    settings: { baseURL: `http://127.0.0.1:${server.address().port}/v1` },
+  };
+  const source = { provider, models: new Map() };
+  const applied = new Map();
+  const editor = {
+    provider: { get: (id) => id === provider.id ? source : undefined, list: () => [source] },
+    list: () => [],
+    update: (_provider, id, callback) => {
+      const draft = { capabilities: {}, limit: {} };
+      callback(draft);
+      applied.set(id, draft.variants.map((v) => v.id));
+    },
+  };
+  const ready = Promise.withResolvers();
+  let transform;
+  const dispose = await plugin.setup({
+    storage: {
+      get: () => Promise.resolve(undefined),
+      set: (_key, values) => {
+        ready.resolve(values);
+        return Promise.resolve();
+      },
+    },
+    provider: { transform: (fn) => fn(editor.provider) },
+    model: {
+      transform: (fn) => {
+        transform = fn;
+      },
+      reload: () => transform(editor),
+    },
+  });
+  t.after(dispose);
+  transform(editor);
+  assert.deepEqual(await ready.promise, [["served", ["low"]]]);
+  assert.deepEqual([...applied], [["served", ["low"]]]);
 });

@@ -10,10 +10,12 @@ model names and additional metadata.
 
 ## Install
 
-Install on the machine running the OpenCode server. The provider ID must be
-`polystrata`, and the server must be able to read its model list without
-authentication. Keep native OpenAI discovery enabled. If the provider already
-exists, keep its existing settings. A minimal example for a new installation:
+Install on the machine running the OpenCode server. The plugin decorates the
+providers whose config ID is `polystrata` or `llama-swap`; if your config uses
+other IDs, list them in `providerIDs` in `catalog.js`. The server must be able
+to read the provider's model list without authentication. Keep native OpenAI
+discovery enabled. If the provider already exists, keep its existing settings.
+A minimal example for a new installation:
 
 ```json
 {
@@ -86,6 +88,14 @@ An unknown model may need to load once before it reports its controls.
 Discovery never requests a model switch, follows redirects, or forwards chat
 credentials. If choices are missing, check that the provider ID is correct
 and that the OpenCode server can read the public model list.
+
+**Through llama-swap:** discovery uses the same endpoints. llama-swap lists the
+configured models with a `status` each, renders capabilities it discovered from
+a running model's upstream as `reasoning.supported_efforts`, and proxies
+`/props` only to running models — an `autoload=false` request for a model that
+is not running is refused with 409 instead of starting it, so the loaded-model
+lookup never causes a load. Levels still come only from what the server
+declares; a model whose server declares none shows no choices.
 
 ## Development
 

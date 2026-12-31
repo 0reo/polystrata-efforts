@@ -1,4 +1,4 @@
-import { applyCatalog, inventory, modelsURL, providerID, remember, restore } from "./catalog.js";
+import { applyCatalog, inventory, modelsURL, providerIDs, remember, restore } from "./catalog.js";
 
 const feeds = new Map();
 const refreshMs = 30_000;
@@ -137,42 +137,49 @@ async function connect(ctx, state, active) {
 export default {
   id: "local.polystrata-efforts",
   async setup(ctx) {
-    let state;
-    let names = new Map();
+    const states = new Map();
+    let names = new Map(providerIDs.map((id) => [id, new Map()]));
     // Capture smart names from opencode-models-discovery before native provider
     // discovery replaces them with IDs. The final model transform runs after both.
     await ctx.provider.transform((editor) => {
-      const source = editor.get(providerID)?.models;
-      names = new Map();
-      for (const [id, model] of source ?? []) {
-        names.set(id, model.name);
+      const captured = new Map();
+      for (const id of providerIDs) {
+        const own = new Map();
+        for (const [modelID, model] of editor.get(id)?.models ?? []) {
+          own.set(modelID, model.name);
+        }
+        captured.set(id, own);
       }
+      names = captured;
     });
 
     // Configured providers may arrive after plugin setup. Start I/O outside the
     // synchronous transform, once per endpoint, and reject late responses.
     await ctx.model.transform((editor) => {
-      const provider = editor.provider.get(providerID)?.provider;
-      const url = provider?.activation === "disabled" ? undefined : modelsURL(provider?.settings?.baseURL);
-      if (url !== state?.url) {
-        state?.unsubscribe?.();
-        state = undefined;
-        if (url) {
-          const current = { url, known: new Map(), seen: new Set() };
-          state = current;
-          queueMicrotask(() => {
-            if (current !== state) return;
-            connect(ctx, current, () => current === state).catch(() => {
-              console.warn("[polystrata-efforts] Could not initialize effort discovery.");
+      for (const pid of providerIDs) {
+        const provider = editor.provider.get(pid)?.provider;
+        const url = provider?.activation === "disabled" ? undefined : modelsURL(provider?.settings?.baseURL);
+        let current = states.get(pid);
+        if (url !== current?.url) {
+          current?.unsubscribe?.();
+          states.delete(pid);
+          if (url) {
+            current = { url, known: new Map(), seen: new Set() };
+            states.set(pid, current);
+            queueMicrotask(() => {
+              if (current !== states.get(pid)) return;
+              connect(ctx, current, () => current === states.get(pid)).catch(() => {
+                console.warn("[polystrata-efforts] Could not initialize effort discovery.");
+              });
             });
-          });
+          }
         }
+        if (current) applyCatalog(editor, pid, current, names.get(pid));
       }
-      if (state) applyCatalog(editor, state, names);
     });
     return () => {
-      state?.unsubscribe?.();
-      state = undefined;
+      for (const current of states.values()) current.unsubscribe?.();
+      states.clear();
     };
   },
 };

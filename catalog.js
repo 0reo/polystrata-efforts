@@ -1,4 +1,6 @@
-export const providerID = "polystrata";
+// Config provider IDs this plugin decorates: the direct PolyStrata gateway and
+// a llama-swap proxy serving the same models. Adjust to your opencode config.
+export const providerIDs = ["polystrata", "llama-swap"];
 
 // The models endpoint is public. Never forward chat credentials or URL parameters.
 export function modelsURL(baseURL) {
@@ -92,7 +94,7 @@ function baseID(id) {
 function toggleModels(editor) {
   const result = new Set();
   for (const { provider, models } of editor.provider.list()) {
-    if (provider.id === providerID) continue;
+    if (providerIDs.includes(provider.id)) continue;
     for (const model of models.values()) {
       const variants = model.variants;
       if (variants?.length !== 2) continue;
@@ -114,11 +116,11 @@ function thinkingToggle() {
   }));
 }
 
-export function applyCatalog(editor, { models, known, seen }, names) {
-  const source = editor.provider.get(providerID);
+export function applyCatalog(editor, pid, { models, known, seen }, names) {
+  const source = editor.provider.get(pid);
   if (!source || source.provider.activation === "disabled") return;
   let toggles;
-  const existing = new Map(editor.list(providerID).map((model) => [model.id, model]));
+  const existing = new Map(editor.list(pid).map((model) => [model.id, model]));
   if (models) {
     for (const [id, model] of existing) {
       if (models.has(id) || model.modelID !== id || !model.enabled) continue;
@@ -126,7 +128,7 @@ export function applyCatalog(editor, { models, known, seen }, names) {
       // both our current snapshot and the discovery plugin's older cache.
       const raw = model.name === id && model.time?.released === 0 && !model.variants?.length &&
         model.capabilities.input.length === 1 && model.capabilities.input[0] === "text";
-      if (raw || seen.has(id) || names.has(id)) editor.remove(providerID, id);
+      if (raw || seen.has(id) || names.has(id)) editor.remove(pid, id);
     }
   }
   // During an outage only decorate existing entries. New models can appear between
@@ -141,7 +143,7 @@ export function applyCatalog(editor, { models, known, seen }, names) {
     const tiers = card ? card.efforts : known.get(id);
     if (!card && !tiers) continue;
     if (!tiers) toggles ??= toggleModels(editor);
-    editor.update(providerID, id, (draft) => {
+    editor.update(pid, id, (draft) => {
       if (names.get(id) && draft.name === id) draft.name = names.get(id);
       if (card?.input) draft.capabilities.input = [...card.input];
       if (card?.output) draft.capabilities.output = [...card.output];

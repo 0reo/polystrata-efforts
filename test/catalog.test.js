@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyCatalog, inventory, modelsURL, providerID, remember, restore } from "../catalog.js";
+import { applyCatalog, inventory, modelsURL, providerIDs, remember, restore } from "../catalog.js";
 
 const levels = ["none", "low", "medium", "high", "xhigh"];
 const declared = (id, values) => ({ id, supported_reasoning_efforts: values });
@@ -19,7 +19,7 @@ function model(id, overrides) {
 }
 function simulate(
   rows,
-  { initial = [], others = [], known = new Map(), seen = new Set(), names = new Map() } = {},
+  { providerID = providerIDs[0], initial = [], others = [], known = new Map(), seen = new Set(), names = new Map() } = {},
 ) {
   const models = new Map(initial.map((m) => [m.id, m]));
   const source = { provider: { id: providerID, activation: "enabled" }, models: new Map(models) };
@@ -29,22 +29,22 @@ function simulate(
       list: () => [source, { provider: { id: "other" }, models: new Map(others.map((m) => [m.id, m])) }],
     },
     list(id) {
-      assert.equal(id, "polystrata");
+      assert.equal(id, providerID);
       return [...models.values()];
     },
     update(provider, id, callback) {
-      assert.equal(provider, "polystrata");
+      assert.equal(provider, providerID);
       const draft = structuredClone(models.get(id) ?? model(id));
       callback(draft);
       models.set(id, draft);
     },
     remove(provider, id) {
-      assert.equal(provider, "polystrata");
+      assert.equal(provider, providerID);
       models.delete(id);
     },
   };
   const cards = rows && inventory({ data: rows }, known);
-  applyCatalog(editor, { models: cards, known, seen }, names);
+  applyCatalog(editor, providerID, { models: cards, known, seen }, names);
   return models;
 }
 
@@ -170,4 +170,25 @@ test("reject broken inventories and unsafe URLs", () => {
     modelsURL("http://localhost:1234/base/v1/?k=redacted#hidden"),
     "http://localhost:1234/base/v1/models",
   );
+});
+
+test("decorate the llama-swap provider from listing and status shapes", () => {
+  const rows = [
+    {
+      id: "served",
+      status: { value: "loaded" },
+      context_length: 65536,
+      meta: { llamaswap: { type: "model" }, n_ctx: 65536 },
+      architecture: { output_modalities: ["text"] },
+      reasoning: { mandatory: false, supported_efforts: ["low", "high"] },
+    },
+    { id: "cold", status: { value: "unloaded" }, meta: { llamaswap: { type: "model" } } },
+  ];
+  const models = simulate(rows, { providerID: "llama-swap" });
+  assert.deepEqual(
+    models.get("served").variants,
+    ["low", "high"].map((id) => ({ id, settings: { reasoningEffort: id } })),
+  );
+  assert.equal(models.get("served").limit.context, 65536);
+  assert.deepEqual(models.get("cold").variants, []);
 });
